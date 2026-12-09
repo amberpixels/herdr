@@ -88,6 +88,63 @@ build:
 build:
     python scripts/package_windows_conpty.py build-local
 
+# Version reads `<upstream>-fork.<id>`, id = latest amber-YYYY-MM-DD tag (prefix dropped)
+# plus `git describe` distance, or the short commit if untagged.
+# Build the amberpixels fork and install it as ~/.local/bin/herdr
+[unix]
+install-fork:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    id=$(git describe --tags --match 'amber-*' --dirty 2>/dev/null || git describe --always --dirty --exclude='*')
+    export HERDR_BUILD_CHANNEL=fork HERDR_BUILD_ID="${id#amber-}"
+    export ZIG="${ZIG:-$HOME/.local/share/zig-0.16.0/zig}"
+    cargo build --release --locked
+    # Rename into place: rewriting the running server's binary in place gets it killed on macOS.
+    install -m 755 "${CARGO_TARGET_DIR:-target}/release/herdr" "$HOME/.local/bin/.herdr.new"
+    mv -f "$HOME/.local/bin/.herdr.new" "$HOME/.local/bin/herdr"
+    "$HOME/.local/bin/herdr" --version
+
+# Fork builds refuse `herdr update --handoff`, so this makes the same server call.
+# Clients drop and reconnect.
+# Install the fork and live-hand the running server's panes to it (agents keep running)
+[unix]
+upgrade-fork: install-fork
+    #!/usr/bin/env bash
+    set -euo pipefail
+    exe="$HOME/.local/bin/herdr"
+    version=$("$exe" --version | awk '{print $2}')
+    # Read status whole: under pipefail, a reader that quits early (grep -q)
+    # breaks herdr's pipe and the check fails.
+    server_version() {
+        local status
+        status=$("$exe" status 2>/dev/null) || true
+        awk '/^server:/{s=1} s && /^  status:/{r=$2} s && /^  version:/{v=$2} END{if (r == "running") print v}' <<<"$status"
+    }
+    if [ -z "$(server_version)" ]; then
+        echo "no running server; start herdr to use $version"
+        exit 0
+    fi
+    "$exe" server live-handoff --import-exe "$exe" --expected-version "$version"
+    for _ in $(seq 1 50); do
+        running=$(server_version)
+        if [ "$running" = "$version" ]; then
+            echo "server now runs $version"
+            exit 0
+        fi
+        sleep 0.2
+    done
+    echo "handoff sent, but the server still reports ${running:-nothing}; see ~/.config/herdr/herdr-server.log" >&2
+    exit 1
+
+# Tag HEAD as today's fork release (amber-YYYY-MM-DD); local only, push it yourself.
+[unix]
+tag-fork:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tag="amber-$(date +%F)"
+    git tag -a "$tag" -m "fork build $tag"
+    echo "tagged $tag at $(git rev-parse --short HEAD)"
+
 # Non-gating full-render scaling profile for background workspaces and active panes
 bench-render-scale:
     cargo test --release --locked --bin herdr render_scale_profile -- --ignored --nocapture --test-threads=1
