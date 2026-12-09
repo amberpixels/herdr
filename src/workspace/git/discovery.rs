@@ -275,6 +275,65 @@ fn read_git_config_value(path: &Path, section: &str, key: &str) -> Option<String
     None
 }
 
+/// The branch `branch` was stacked on, as a stacking tool records it in the
+/// repo's local git config: f10's `branch.<name>.f10-after-branch`, else
+/// git-town's `git-town-branch.<name>.parent`.
+pub(super) fn read_branch_stack_base(git_common_dir: &Path, branch: &str) -> Option<String> {
+    let contents = std::fs::read_to_string(git_common_dir.join("config")).ok()?;
+    let mut wanted_key = None;
+    let mut f10_base = None;
+    let mut git_town_base = None;
+    for raw_line in contents.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') {
+            wanted_key = stack_base_key_for_section(line, branch);
+            continue;
+        }
+        let Some(wanted_key) = wanted_key else {
+            continue;
+        };
+        let Some((name, value)) = line.split_once('=') else {
+            continue;
+        };
+        if !name.trim().eq_ignore_ascii_case(wanted_key) {
+            continue;
+        }
+        let value = strip_git_config_comment(value).trim().trim_matches('"');
+        if value.is_empty() || value == branch {
+            continue;
+        }
+        // Later lines win, as with `git config --get`.
+        if wanted_key == F10_STACK_BASE_KEY {
+            f10_base = Some(value.to_string());
+        } else {
+            git_town_base = Some(value.to_string());
+        }
+    }
+    f10_base.or(git_town_base)
+}
+
+const F10_STACK_BASE_KEY: &str = "f10-after-branch";
+const GIT_TOWN_STACK_BASE_KEY: &str = "parent";
+
+fn stack_base_key_for_section(line: &str, branch: &str) -> Option<&'static str> {
+    let section = line.strip_prefix('[')?.rsplit_once(']')?.0.trim();
+    let (name, subsection) = section.split_once(char::is_whitespace)?;
+    let subsection = subsection.trim().strip_prefix('"')?.strip_suffix('"')?;
+    if subsection != branch {
+        return None;
+    }
+    if name.eq_ignore_ascii_case("branch") {
+        Some(F10_STACK_BASE_KEY)
+    } else if name.eq_ignore_ascii_case("git-town-branch") {
+        Some(GIT_TOWN_STACK_BASE_KEY)
+    } else {
+        None
+    }
+}
+
 fn simple_git_config_section(line: &str) -> Option<&str> {
     let section = line.strip_prefix('[')?.split_once(']')?.0.trim();
     (!section.contains('"')).then_some(section)
@@ -385,6 +444,33 @@ mod tests {
         let path = std::env::temp_dir().join(unique);
         std::fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn stack_base_reads_f10_then_git_town_for_the_exact_branch() {
+        let root = temp_test_dir("stack-base");
+        std::fs::write(
+            root.join("config"),
+            "[core]\n\tbare = false\n\
+             [branch \"feat/b\"]\n\tmerge = refs/heads/feat/b\n\tf10-after-branch = feat/a\n\
+             [branch \"feat/b2\"]\n\tf10-after-branch = other\n\
+             [git-town-branch \"feat/c\"]\n\tparent = feat/b # stacked\n\
+             [branch \"feat/self\"]\n\tf10-after-branch = feat/self\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            read_branch_stack_base(&root, "feat/b").as_deref(),
+            Some("feat/a")
+        );
+        assert_eq!(
+            read_branch_stack_base(&root, "feat/c").as_deref(),
+            Some("feat/b")
+        );
+        assert_eq!(read_branch_stack_base(&root, "feat/self"), None);
+        assert_eq!(read_branch_stack_base(&root, "main"), None);
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

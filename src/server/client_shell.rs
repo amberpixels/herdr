@@ -85,6 +85,7 @@ pub(super) fn snapshot_with_completions(
                 label: workspace.label,
                 custom_label: state.custom_name.is_some(),
                 branch: state.branch(),
+                stack_base: state.stack_base(),
                 git_ahead_behind: state.git_ahead_behind(),
                 tokens,
                 worktree: workspace

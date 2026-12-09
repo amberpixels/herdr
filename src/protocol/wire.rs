@@ -1026,6 +1026,9 @@ pub struct ClientShellWorkspace {
     pub label: String,
     pub custom_label: bool,
     pub branch: Option<String>,
+    /// The branch `branch` is stacked on; the sidebar nests the space under it.
+    #[serde(default)]
+    pub stack_base: Option<String>,
     pub git_ahead_behind: Option<(usize, usize)>,
     pub tokens: Vec<(String, String)>,
     pub worktree: Option<ClientShellWorktree>,
@@ -2825,6 +2828,7 @@ mod tests {
                 label: "shell".into(),
                 custom_label: false,
                 branch: Some("main".into()),
+                stack_base: None,
                 git_ahead_behind: None,
                 tokens: Vec::new(),
                 worktree: None,

@@ -115,8 +115,7 @@ impl ClientShellState {
                     .enumerate()
                     .map(|(index, _)| WorkspaceEntry {
                         index,
-                        indented: false,
-                        last_child: false,
+                        ..WorkspaceEntry::default()
                     })
                     .collect()
             } else {

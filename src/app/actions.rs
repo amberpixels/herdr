@@ -1377,6 +1377,10 @@ impl AppState {
                 ws.cached_git_branch = result.branch;
                 changed = true;
             }
+            if result.demand.branch && ws.cached_git_stack_base != result.stack_base {
+                ws.cached_git_stack_base = result.stack_base;
+                changed = true;
+            }
             if result.demand.ahead_behind && ws.cached_git_ahead_behind != result.ahead_behind {
                 ws.cached_git_ahead_behind = result.ahead_behind;
                 changed = true;
@@ -2605,6 +2609,7 @@ mod tests {
                 demand: crate::workspace::GitStatusRefreshDemand::ALL,
                 auto_label: "one".into(),
                 branch: Some("main".into()),
+                stack_base: None,
                 ahead_behind: Some((2, 1)),
                 space: None,
             }],
@@ -2674,6 +2679,7 @@ mod tests {
                 demand: crate::workspace::GitStatusRefreshDemand::ALL,
                 auto_label: "stale".into(),
                 branch: Some("main".into()),
+                stack_base: None,
                 ahead_behind: Some((0, 1)),
                 space: None,
             }],
@@ -2705,6 +2711,7 @@ mod tests {
                 },
                 auto_label: "one".into(),
                 branch: Some("new".into()),
+                stack_base: None,
                 ahead_behind: None,
                 space: None,
             }],
@@ -2732,6 +2739,7 @@ mod tests {
                 demand: crate::workspace::GitStatusRefreshDemand::ALL,
                 auto_label: "one".into(),
                 branch: None,
+                stack_base: None,
                 ahead_behind: None,
                 space: None,
             }],
@@ -2760,6 +2768,7 @@ mod tests {
                 demand: crate::workspace::GitStatusRefreshDemand::ALL,
                 auto_label: "other".into(),
                 branch: Some("scratch".into()),
+                stack_base: None,
                 ahead_behind: None,
                 space: Some(crate::workspace::GitSpaceMetadata {
                     key: "other-repo-key".into(),

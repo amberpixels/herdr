@@ -24,6 +24,8 @@ pub(crate) struct ClientShellConfig {
     pub(super) spaces: SpacesSidebarConfig,
     pub(super) agents: crate::config::AgentsSidebarConfig,
     pub(super) agent_panel_sort: crate::config::AgentPanelSortConfig,
+    /// Show 1-based position numbers (1-9) next to agent icons. From `ui.agent_panel_numbers`.
+    pub(super) agent_panel_numbers: bool,
     pub(super) status_indicators: crate::config::StatusIndicatorStyle,
     pub(super) sound_enabled: bool,
     pub(super) toast_delivery: crate::config::ToastDelivery,
@@ -274,6 +276,11 @@ pub(super) enum ClientShellMode {
     Navigate,
     Resize,
     Copy,
+    /// Collecting the two digits of a `focus_agent_two_digit` position; holds the
+    /// tens digit once typed.
+    AgentNumber {
+        first_digit: Option<usize>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -986,11 +993,19 @@ pub(super) fn release_notes_state(
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct WorkspaceEntry {
     pub(super) index: usize,
     pub(super) indented: bool,
+    /// Last among the children of its parent: the main checkout, or the
+    /// space whose branch this one is stacked on.
     pub(super) last_child: bool,
+    /// Nesting level under the main checkout: 0 for a top-level space, 1 for a
+    /// worktree, 2 and on for a worktree stacked on a nested sibling.
+    pub(super) depth: u8,
+    /// Bit `k - 1` set: the ancestor at level `k` has later siblings, so its
+    /// connector line runs past this entry.
+    pub(super) guides: u32,
 }
 
 impl ClientShellState {
@@ -1403,7 +1418,10 @@ impl ClientShellState {
             } else if active_keymap_changed
                 && matches!(
                     self.mode,
-                    ClientShellMode::Prefix | ClientShellMode::Navigate | ClientShellMode::Resize
+                    ClientShellMode::Prefix
+                        | ClientShellMode::Navigate
+                        | ClientShellMode::Resize
+                        | ClientShellMode::AgentNumber { .. }
                 )
             {
                 self.mode = ClientShellMode::Terminal;

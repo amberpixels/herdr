@@ -343,6 +343,7 @@ mod tests {
             snapshot: crate::workspace::WorkspaceGitStatusSnapshot {
                 auto_label: "/".into(),
                 branch: Some("main".into()),
+                stack_base: None,
                 ahead_behind: None,
                 space: Some(crate::workspace::GitSpaceMetadata {
                     key: "/.git".into(),
@@ -432,6 +433,7 @@ mod tests {
             snapshot: crate::workspace::WorkspaceGitStatusSnapshot {
                 auto_label: "stale".into(),
                 branch: None,
+                stack_base: None,
                 ahead_behind: None,
                 space: None,
             },

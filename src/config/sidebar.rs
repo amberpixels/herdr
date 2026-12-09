@@ -461,6 +461,10 @@ pub struct SpacesSidebarConfig {
     #[serde(deserialize_with = "deserialize_sidebar_rows")]
     pub rows: SpaceSidebarRows,
     pub row_gap: u16,
+    /// Deepest level a worktree stacked on another space nests to, counting
+    /// the plain worktree as 1. Deeper stacks draw at this level; 1 lists
+    /// every worktree flat under its main checkout.
+    pub stack_depth: u8,
 }
 
 impl Default for SpacesSidebarConfig {
@@ -471,9 +475,12 @@ impl Default for SpacesSidebarConfig {
                 vec![SpaceSidebarToken::Branch, SpaceSidebarToken::GitStatus],
             ],
             row_gap: DEFAULT_SIDEBAR_ROW_GAP,
+            stack_depth: DEFAULT_SPACES_STACK_DEPTH,
         }
     }
 }
+
+const DEFAULT_SPACES_STACK_DEPTH: u8 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(default)]

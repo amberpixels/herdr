@@ -35,6 +35,7 @@ pub(super) fn snapshot() -> ClientShellSnapshot {
             label: "client-shell".into(),
             custom_label: false,
             branch: Some("main".into()),
+            stack_base: None,
             git_ahead_behind: None,
             tokens: Vec::new(),
             worktree: None,

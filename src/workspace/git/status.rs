@@ -8,8 +8,8 @@ use super::{
     discovery::{
         automatic_workspace_label, canonicalize_best_effort_path, fallback_label_from_cwd,
         git_ref_storage_is_reftable, git_rev_parse_verify, git_space_metadata_from_info,
-        git_symbolic_head_full, git_worktree_info, read_git_ref_file, read_ref_oid,
-        GitWorktreeInfo,
+        git_symbolic_head_full, git_worktree_info, read_branch_stack_base, read_git_ref_file,
+        read_ref_oid, GitWorktreeInfo,
     },
 };
 
@@ -120,6 +120,7 @@ pub fn git_status_snapshot_for_cwd_with_demand(
         let snapshot = WorkspaceGitStatusSnapshot {
             auto_label: fallback_label_from_cwd(cwd),
             branch: None,
+            stack_base: None,
             ahead_behind: None,
             space: None,
         };
@@ -142,9 +143,14 @@ pub fn git_status_snapshot_for_cwd_with_demand(
             .then(|| fingerprint.as_ref()?.branch_name())
             .flatten()
             .map(str::to_string);
+        let stack_base = demand
+            .branch
+            .then(|| fingerprint.as_ref()?.stack_base())
+            .flatten();
         let snapshot = WorkspaceGitStatusSnapshot {
             auto_label,
             branch,
+            stack_base,
             ahead_behind: None,
             space: Some(space),
         };
@@ -163,6 +169,7 @@ pub fn git_status_snapshot_for_cwd_with_demand(
             WorkspaceGitStatusSnapshot {
                 auto_label,
                 branch: None,
+                stack_base: None,
                 ahead_behind: None,
                 space: Some(space),
             },
@@ -170,11 +177,13 @@ pub fn git_status_snapshot_for_cwd_with_demand(
         );
     };
     let branch = fingerprint.branch_name().map(str::to_string);
+    let stack_base = fingerprint.stack_base();
 
     if let Some(cached) = cached.filter(|entry| entry.fingerprint.as_ref() == Some(&fingerprint)) {
         let snapshot = WorkspaceGitStatusSnapshot {
             auto_label,
             branch,
+            stack_base,
             ahead_behind: cached.snapshot.ahead_behind,
             space: Some(space),
         };
@@ -195,6 +204,7 @@ pub fn git_status_snapshot_for_cwd_with_demand(
     let snapshot = WorkspaceGitStatusSnapshot {
         auto_label,
         branch,
+        stack_base,
         ahead_behind,
         space: Some(space),
     };
@@ -235,6 +245,13 @@ impl GitStatusFingerprint {
             GitHeadIdentity::Branch { short_name, .. } => Some(short_name.as_str()),
             GitHeadIdentity::Detached { .. } => None,
         }
+    }
+
+    fn stack_base(&self) -> Option<String> {
+        read_branch_stack_base(
+            &self.repository_context.0.git_common_dir,
+            self.branch_name()?,
+        )
     }
 
     fn head_oid(&self) -> Option<&str> {
@@ -458,6 +475,7 @@ mod tests {
             snapshot: WorkspaceGitStatusSnapshot {
                 auto_label: "repo".into(),
                 branch: Some("main".into()),
+                stack_base: None,
                 ahead_behind: Some((2, 1)),
                 space: git_space_metadata(&root),
             },
@@ -483,6 +501,7 @@ mod tests {
             snapshot: WorkspaceGitStatusSnapshot {
                 auto_label: "repo".into(),
                 branch: Some("main".into()),
+                stack_base: None,
                 ahead_behind: Some((4, 0)),
                 space: git_space_metadata(&root),
             },
@@ -518,6 +537,7 @@ mod tests {
             snapshot: WorkspaceGitStatusSnapshot {
                 auto_label: "repo".into(),
                 branch: Some("main".into()),
+                stack_base: None,
                 ahead_behind: Some((0, 3)),
                 space: git_space_metadata(&root),
             },

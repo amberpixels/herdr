@@ -98,7 +98,7 @@ pub(crate) fn render_collapsed_sidebar(
             rect.x.saturating_add(2),
             rect.y,
             rect.width.saturating_sub(2),
-            status_icon(status, config.status_indicators),
+            row_status_icon(status, config.status_indicators, &workspace.tokens),
             Style::default().fg(status_color(status, palette)),
         );
         hits.workspaces.push(WorkspaceHit {
@@ -165,7 +165,7 @@ pub(crate) fn render_collapsed_sidebar(
             rect.x.saturating_add(2),
             rect.y,
             rect.width.saturating_sub(2),
-            status_icon(agent.agent_status, config.status_indicators),
+            row_status_icon(agent.agent_status, config.status_indicators, &agent.tokens),
             Style::default().fg(status_color(agent.agent_status, palette)),
         );
         hits.agents.push((rect, pane_id));
@@ -325,8 +325,8 @@ pub(crate) fn render_sidebar(
             buffer,
             rect,
             status,
-            config.status_indicators,
-            entry,
+            row_status_icon(status, config.status_indicators, &workspace.tokens),
+            &entry.capped(config.spaces.stack_depth),
             rows,
             workspace.focused,
             selected,
@@ -492,8 +492,7 @@ pub(crate) fn workspace_entries(
         else {
             entries.push(WorkspaceEntry {
                 index,
-                indented: false,
-                last_child: false,
+                ..WorkspaceEntry::default()
             });
             continue;
         };
@@ -511,8 +510,7 @@ pub(crate) fn workspace_entries(
         }) {
             entries.push(WorkspaceEntry {
                 index: parent,
-                indented: false,
-                last_child: false,
+                ..WorkspaceEntry::default()
             });
         }
         if collapsed_groups.contains(&worktree.key) {
@@ -528,6 +526,8 @@ pub(crate) fn workspace_entries(
                     index: active,
                     indented: true,
                     last_child: true,
+                    depth: 1,
+                    guides: 0,
                 });
             }
             continue;
@@ -542,15 +542,79 @@ pub(crate) fn workspace_entries(
                     .is_some_and(|worktree| worktree.is_linked_worktree)
             })
             .collect::<Vec<_>>();
-        for (child_index, child) in children.iter().enumerate() {
-            entries.push(WorkspaceEntry {
-                index: *child,
-                indented: true,
-                last_child: child_index + 1 == children.len(),
-            });
-        }
+        push_stacked_children(snapshot, &children, &mut entries);
     }
     entries
+}
+
+/// Pushes a group's worktree spaces as a tree: a space whose branch is stacked
+/// on another space's branch follows that space, one level deeper. Spaces keep
+/// their order among siblings.
+fn push_stacked_children(
+    snapshot: &ClientShellSnapshot,
+    children: &[usize],
+    entries: &mut Vec<WorkspaceEntry>,
+) {
+    // Reversed so the first space on a branch wins.
+    let by_branch = children
+        .iter()
+        .rev()
+        .filter_map(|&child| Some((snapshot.workspaces[child].branch.as_deref()?, child)))
+        .collect::<HashMap<_, _>>();
+    let base_of = |child: usize| {
+        let base = snapshot.workspaces[child].stack_base.as_deref()?;
+        by_branch.get(base).copied().filter(|&base| base != child)
+    };
+    // A base chain that loops leaves every space it reaches at the top level.
+    let mut nested = HashMap::<Option<usize>, Vec<usize>>::new();
+    for &child in children {
+        let mut seen = HashSet::from([child]);
+        let mut parent = base_of(child);
+        let mut cursor = parent;
+        while let Some(ancestor) = cursor {
+            if !seen.insert(ancestor) {
+                parent = None;
+                break;
+            }
+            cursor = base_of(ancestor);
+        }
+        nested.entry(parent).or_default().push(child);
+    }
+    push_stacked_level(&nested, None, 1, 0, entries);
+}
+
+fn push_stacked_level(
+    nested: &HashMap<Option<usize>, Vec<usize>>,
+    parent: Option<usize>,
+    depth: u8,
+    guides: u32,
+    entries: &mut Vec<WorkspaceEntry>,
+) {
+    let Some(level) = nested.get(&parent) else {
+        return;
+    };
+    for (position, &index) in level.iter().enumerate() {
+        let last_child = position + 1 == level.len();
+        entries.push(WorkspaceEntry {
+            index,
+            indented: true,
+            last_child,
+            depth,
+            guides,
+        });
+        let child_guides = if last_child {
+            guides
+        } else {
+            guides | 1u32.checked_shl(u32::from(depth) - 1).unwrap_or(0)
+        };
+        push_stacked_level(
+            nested,
+            Some(index),
+            depth.saturating_add(1),
+            child_guides,
+            entries,
+        );
+    }
 }
 
 fn parent_group_key(snapshot: &ClientShellSnapshot, index: usize) -> Option<String> {
@@ -689,11 +753,47 @@ pub(in crate::client::shell) fn workspace_rows(
     )
 }
 
+impl WorkspaceEntry {
+    /// The entry drawn no deeper than `max_depth`, the `stack_depth` setting.
+    pub(in crate::client::shell) fn capped(self, max_depth: u8) -> Self {
+        Self {
+            depth: self.depth.min(max_depth.max(1)),
+            ..self
+        }
+    }
+}
+
+/// The connector cells left of a nested space's row. Each level sits one cell
+/// right of its parent, its connector under the parent's state icon.
+fn tree_prefix(entry: &WorkspaceEntry, first_row: bool) -> String {
+    let depth = entry.depth.max(1);
+    let line = |level: u8| {
+        if entry.guides & 1u32.checked_shl(u32::from(level) - 1).unwrap_or(0) != 0 {
+            '│'
+        } else {
+            ' '
+        }
+    };
+    let connector = match (first_row, entry.last_child) {
+        (true, true) => '└',
+        (true, false) => '├',
+        (false, true) => ' ',
+        (false, false) => '│',
+    };
+    let mut prefix = String::from(" ");
+    prefix.extend((1..depth).map(line));
+    prefix.push(connector);
+    if !first_row {
+        prefix.push_str("  ");
+    }
+    prefix
+}
+
 pub(in crate::client::shell) fn render_workspace_rows(
     buffer: &mut Buffer,
     area: Rect,
     status: crate::api::schema::AgentStatus,
-    indicators: crate::config::StatusIndicatorStyle,
+    icon: &str,
     entry: &WorkspaceEntry,
     rows: Vec<Vec<crate::ui::ResolvedToken>>,
     focused: bool,
@@ -709,23 +809,12 @@ pub(in crate::client::shell) fn render_workspace_rows(
         }
         let mut x = area.x;
         if entry.indented {
-            let prefix = if row_index == 0 {
-                if entry.last_child {
-                    "   └─ "
-                } else {
-                    "   ├─ "
-                }
-            } else if entry.last_child {
-                "        "
-            } else {
-                "   │    "
-            };
             x = put_segment(
                 buffer,
                 x,
                 y,
                 area.right(),
-                prefix,
+                &tree_prefix(entry, row_index == 0),
                 Style::default().fg(palette.overlay0),
             );
         } else if row_index == 0 {
@@ -752,10 +841,7 @@ pub(in crate::client::shell) fn render_workspace_rows(
         });
         let spans = crate::ui::resolved_token_spans(
             row,
-            (
-                status_icon(status, indicators),
-                Style::default().fg(status_color(status, palette)),
-            ),
+            (icon, Style::default().fg(status_color(status, palette))),
             Style::default().fg(status_color(status, palette)),
             workspace_style,
             secondary_style,

@@ -46,6 +46,8 @@ pub struct WorkspaceGitStatus {
     pub demand: GitStatusRefreshDemand,
     pub auto_label: String,
     pub branch: Option<String>,
+    /// The branch `branch` is stacked on, from the repo's git config.
+    pub stack_base: Option<String>,
     pub ahead_behind: Option<(usize, usize)>,
     pub space: Option<GitSpaceMetadata>,
 }
@@ -54,6 +56,8 @@ pub struct WorkspaceGitStatus {
 pub struct WorkspaceGitStatusSnapshot {
     pub auto_label: String,
     pub branch: Option<String>,
+    /// The branch `branch` is stacked on, from the repo's git config.
+    pub stack_base: Option<String>,
     pub ahead_behind: Option<(usize, usize)>,
     pub space: Option<GitSpaceMetadata>,
 }
@@ -95,6 +99,7 @@ impl WorkspaceGitStatusSnapshot {
             demand,
             auto_label,
             branch: self.branch,
+            stack_base: self.stack_base,
             ahead_behind: self.ahead_behind,
             space: self.space,
         }
@@ -188,6 +193,8 @@ pub struct Workspace {
     pub(crate) cached_git_status_key: PathBuf,
     /// Cached current git branch for the workspace repo.
     pub(crate) cached_git_branch: Option<String>,
+    /// Cached branch the current branch is stacked on, from the repo's git config.
+    pub(crate) cached_git_stack_base: Option<String>,
     /// Cached ahead/behind counts for the workspace repo's current branch upstream.
     pub(crate) cached_git_ahead_behind: Option<(usize, usize)>,
     /// Cached derived Git repo metadata for worktree actions and status display.
@@ -257,6 +264,7 @@ impl Workspace {
             cached_auto_label,
             cached_git_status_key,
             cached_git_branch: git_branch(&identity_cwd),
+            cached_git_stack_base: None,
             cached_git_ahead_behind: None,
             cached_git_space,
             worktree_space: None,
@@ -409,6 +417,7 @@ impl Workspace {
                 cached_auto_label,
                 cached_git_status_key,
                 cached_git_branch: git_branch(&initial_cwd),
+                cached_git_stack_base: None,
                 cached_git_ahead_behind: None,
                 cached_git_space,
                 worktree_space: None,
@@ -1072,6 +1081,10 @@ impl Workspace {
         self.cached_git_branch.clone()
     }
 
+    pub fn stack_base(&self) -> Option<String> {
+        self.cached_git_stack_base.clone()
+    }
+
     pub fn git_ahead_behind(&self) -> Option<(usize, usize)> {
         self.cached_git_ahead_behind
     }
@@ -1198,6 +1211,7 @@ impl Workspace {
             cached_auto_label: fallback_label_from_cwd(&identity_cwd),
             cached_git_status_key: identity_cwd.clone(),
             cached_git_branch: git_branch(&identity_cwd),
+            cached_git_stack_base: None,
             cached_git_ahead_behind: None,
             cached_git_space: None,
             worktree_space: None,
