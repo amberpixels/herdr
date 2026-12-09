@@ -641,7 +641,7 @@ impl PaneTerminal {
         &self,
         col: u16,
         row: u16,
-        resolve: fn(&str, usize) -> Option<std::ops::Range<usize>>,
+        resolve: impl Fn(&str, usize) -> Option<std::ops::Range<usize>>,
     ) -> Vec<crate::api::schema::PaneLinkRegion> {
         self.ghostty.link_regions_at(col, row, resolve)
     }
@@ -2369,7 +2369,7 @@ impl GhosttyPaneTerminal {
         &self,
         col: u16,
         row: u16,
-        resolve: fn(&str, usize) -> Option<std::ops::Range<usize>>,
+        resolve: impl Fn(&str, usize) -> Option<std::ops::Range<usize>>,
     ) -> Vec<crate::api::schema::PaneLinkRegion> {
         self.core
             .lock()
